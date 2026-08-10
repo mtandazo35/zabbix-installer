@@ -268,9 +268,10 @@ esac
 [ -r /etc/os-release ] || die "No existe /etc/os-release: sistema no identificable"
 . /etc/os-release
 case "$ID" in
-  debian)   OSCODE="debian${VERSION_ID%%.*}";   DISTS="debian" ;;
-  ubuntu)   OSCODE="ubuntu${VERSION_ID}";       DISTS="ubuntu" ;;
-  raspbian) OSCODE="raspbian${VERSION_ID%%.*}"; DISTS="raspbian" ;;
+  debian)   OSCODE="debian${VERSION_ID%%.*}"; DISTS="debian" ;;
+  ubuntu)   OSCODE="ubuntu${VERSION_ID}";     DISTS="ubuntu" ;;
+  # El árbol raspbian etiqueta sus paquetes como debianNN, no raspbianNN
+  raspbian) OSCODE="debian${VERSION_ID%%.*}"; DISTS="raspbian" ;;
   *) die "Distro no soportada: ${ID:-desconocida} (solo Debian, Ubuntu y Raspbian)" ;;
 esac
 ARCH=$(dpkg --print-architecture)

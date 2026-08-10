@@ -23,9 +23,13 @@ Sale con código 0 si el servidor cumple los requisitos y 1 si no. No modifica n
 
 ### Solo el agente, en una máquina monitoreada
 
+Para eso está [`agent.sh`](#agentes-un-solo-enlace-para-toda-la-flota), que funciona en cualquier Linux:
+
 ```bash
-curl -sSL https://raw.githubusercontent.com/mtandazo35/zabbix-installer/main/install.sh | sudo bash -s -- --agent 10.0.0.5
+curl -sSL https://raw.githubusercontent.com/mtandazo35/zabbix-installer/main/agent.sh | sudo bash -s -- 10.0.0.5
 ```
+
+(`install.sh --agent 10.0.0.5` sigue existiendo, pero solo cubre Debian/Ubuntu.)
 
 ## Opciones
 
@@ -86,6 +90,69 @@ Si detecta un Zabbix server ya instalado, muestra la versión y el estado de los
 - `--force` → reconfigura sobre lo que ya está (no reimporta el esquema si la base tiene tablas; reutiliza la clave de `/root/zabbix-credentials.txt`).
 - `--locales-only` → solo arregla los locales del frontend.
 - `--agent IP` → funciona igual con el agente ya instalado: solo reajusta a qué server apunta.
+
+## Agentes: un solo enlace para toda la flota
+
+Un mismo comando para cualquier Linux. `agent.sh` detecta distro, versión y arquitectura, y decide él solo qué paquete corresponde: `.deb` o `.rpm`, del árbol correcto del repositorio oficial, y Agent 2 o Agent 1 según lo que exista para esa plataforma.
+
+```bash
+curl -sSL https://raw.githubusercontent.com/mtandazo35/zabbix-installer/main/agent.sh | sudo bash -s -- 10.0.0.5
+```
+
+El único dato obligatorio es la IP (o el host) del Zabbix server. Antes de instalar imprime lo que detectó:
+
+```
+  [ ok ] Rocky Linux 9.4 (Blue Onyx)
+  [ ok ] arquitectura x86_64 → x86_64
+  [ ok ] paquetes .rpm (rocky 9, el9) vía dnf
+  [ ok ] repositorio: zabbix-release-latest-7.0.el9.noarch.rpm
+  [ ok ] no hay agente instalado
+```
+
+### Sistemas que resuelve
+
+| Detectado | Árbol del repo | Paquete |
+|-----------|----------------|---------|
+| Debian, Ubuntu | `debian`, `ubuntu` (y `-arm64`) | `.deb` vía apt |
+| Raspberry Pi OS / Raspbian | `raspbian` | `.deb` vía apt |
+| RHEL, CentOS, Rocky, AlmaLinux, Oracle Linux | `rhel`, `centos`, `rocky`, `alma`, `oracle` | `.rpm` vía dnf/yum |
+| Amazon Linux 2 y 2023 | `amazonlinux` | `.rpm` vía dnf/yum |
+| SLES / openSUSE | `sles` | `.rpm` vía zypper |
+| Derivados (Linux Mint, Pop!_OS, Devuan…) | el del upstream | se traduce por `ID_LIKE` |
+
+Arquitecturas: `x86_64`, `aarch64`/`arm64`, `armv7l`/`armv6l` (armhf) e `i386`.
+
+Cómo lo resuelve, todo verificado contra el repo real:
+
+- **Probando la URL antes de instalar**: si `repo.zabbix.com` no publica esa rama para ese sistema, lo dice y no toca nada. Cubre los dos layouts (7.0 en `/<árbol>/`, 7.2+ en `/release/<árbol>/`) y que el `.rpm` de release viva en `noarch/` o en el directorio de la arquitectura según la rama.
+- **El árbol `raspbian` etiqueta sus paquetes como `debianNN`**, no `raspbianNN`; en una Raspberry Pi la etiqueta obvia da 404.
+- **El tag del `.rpm` cambia por familia**: `el9` para RHEL y derivados, `amzn2023` para Amazon Linux, `sles15` para SUSE.
+- **Los derivados no traen la versión del upstream** en `VERSION_ID`: se saca de `/etc/upstream-release/lsb-release` (Mint), del codename, o de `/etc/debian_version`. Si no se puede deducir, lo dice en vez de adivinar, y se le puede forzar con `ZBX_OSCODE=debian12`.
+- **Agent 2 primero, Agent 1 si no existe** para esa plataforma o arquitectura, ajustando el archivo de configuración (`zabbix_agent2.conf` vs `zabbix_agentd.conf`) y la unit correspondiente.
+
+### Opciones de agent.sh
+
+| Opción | Para qué |
+|--------|----------|
+| `<IP_O_HOST>` | Zabbix server (primer argumento; también `--server`) |
+| `--hostname NOMBRE` | Nombre del host en Zabbix (default: FQDN de la máquina) |
+| `--version 7.0` | Rama de Zabbix |
+| `--metadata TEXTO` | `HostMetadata`, para autoregistro en el server |
+| `--passive-only` | Solo modo pasivo (no configura `ServerActive`) |
+| `--check` | Solo detecta el sistema y qué instalaría, sin cambiar nada |
+| `--force` | Reinstala el paquete aunque el agente ya esté presente |
+
+```bash
+# auditar una máquina sin instalar
+curl -sSL .../agent.sh | sudo bash -s -- --check
+
+# nombre explícito y autoregistro
+curl -sSL .../agent.sh | sudo bash -s -- 10.0.0.5 --hostname olt-quevedo --metadata linux
+```
+
+Si el agente ya está instalado, **no reinstala**: solo reajusta `Server`, `ServerActive` y `Hostname` y reinicia el servicio, así que el mismo comando sirve para repuntar toda la flota a otro server. Abre el 10050/tcp si hay UFW o firewalld activos.
+
+Sistemas sin paquetes oficiales de Zabbix (Alpine, Arch, OpenWrt, sistemas sin systemd) no se instalan a ciegas: el script lo informa y sale, para que uses el repositorio de esa distro.
 
 ## El aviso de idioma del frontend
 
